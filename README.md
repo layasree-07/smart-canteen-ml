@@ -1,104 +1,126 @@
 # Smart Canteen — Food Demand and Waste Prediction
 
-An academic machine learning lab project that explores canteen sales and waste, compares demand regression models, and helps plan future portions. It uses real scikit-learn training and an explicitly disclosed synthetic starter dataset; there are no hardcoded predictions or claimed accuracy figures.
+An academic Streamlit and machine-learning application for exploring food demand and planning preparation. It supports a clearly synthetic canteen demonstration dataset and user-supplied Genpact Food Demand Forecasting tables. Demand records and preparation/waste records remain separate throughout the app.
 
-## Problem statement and motivation
+## Problem statement
 
-Canteen teams decide preparation quantities before knowing the day's demand. Over-preparation creates food waste, while under-preparation can leave customers without popular items. Weekday patterns, calendar events, holidays, weather, and item popularity can all influence demand. This project provides a small, explainable workflow for studying those effects and making data-informed estimates.
+Canteens and food-service operations plan quantities before all demand is known. Too much preparation creates waste; too little can reduce service. Historical orders, meal and centre attributes, calendar patterns, price, and promotion activity can help estimate demand. This project provides inspectable data preparation, exploratory analysis, regression model comparison, and future demand estimates.
 
-## Objectives and proposed solution
+## Objectives
 
-- Validate and explore historical item-level sales and preparation data.
-- Train and compare Linear Regression, Decision Tree, and Random Forest regressors.
-- Use a chronological holdout and report MAE, RMSE, and R² from actual model predictions.
-- Predict demand from information available before service, then show an optional preparation buffer.
-- Summarize recorded historical waste and identify high-waste items.
+- Validate and inspect uploaded datasets before using them.
+- Support daily canteen records and weekly Genpact order data.
+- Explore demand by time, item, category, price, promotion, and fulfilment centre where source fields allow it.
+- Train Linear Regression, Decision Tree, and Random Forest regressors with a chronological holdout.
+- Report measured MAE, RMSE, and R²; persist the selected model with dataset schema metadata.
+- Analyze waste only from canteen records containing prepared, sold, and wasted quantities.
+
+## Existing and proposed systems
+
+Manual planning often relies on rough averages and staff intuition, with no consistent way to evaluate prediction error. The proposed application combines transparent CSV validation, EDA, train/test evaluation, downloadable predictions, and a dashboard. It is a demonstration and decision-support tool, not an autonomous preparation system.
 
 ## Architecture
 
 ```text
-app.py                         Streamlit pages and session workflow
-src/smart_canteen/data.py      CSV loading, schema checks, preprocessing
-src/smart_canteen/features.py  Calendar features and future input row
-src/smart_canteen/modeling.py  Time split, pipelines, training, metrics, Joblib
-src/smart_canteen/analytics.py Historical demand waste summaries
-src/smart_canteen/sample_data.py Deterministic synthetic sample generator
-data/sample_canteen.csv        Bundled synthetic demonstration dataset
-tests/                         Pytest validation and workflow tests
-docs/ML_WORKFLOW.md             Detailed training and evaluation workflow
+app.py                           Streamlit pages, filters, session state, downloads
+src/smart_canteen/data.py        Canteen schema validation, cleaning, diagnostics
+src/smart_canteen/genpact.py     Genpact table validation and many-to-one joins
+src/smart_canteen/features.py    Daily canteen calendar features and inference rows
+src/smart_canteen/modeling.py    Time splits, model pipelines, metrics, Joblib, explainability
+src/smart_canteen/analytics.py   Historical waste summaries and scenarios
+src/smart_canteen/sample_data.py Deterministic synthetic canteen data generator
+data/sample_canteen.csv          Synthetic demand/preparation/waste demonstration records
+tests/                           Pytest checks for both data workflows and ML
+docs/ML_WORKFLOW.md              Detailed processing and evaluation workflow
+docs/VIVA_PREPARATION.md         Viva questions and concise answers
 ```
 
-## Dataset
+## Dataset sources and schema
 
-The bundled 1,200-row sample covers 240 dates and five menu items. It is generated deterministically by `smart_canteen.sample_data` and is **synthetic, not real canteen records**. Values include dates, food item, weekday, holiday flag, temperature, event, units sold, prepared quantity, and waste quantity. The application accepts a user-provided CSV with the same columns.
+### Bundled demonstration data
 
-The loader normalizes headers, parses values, removes exact duplicate rows, derives weekday from date, and rejects missing required data, invalid dates, unrecognized holiday flags, negative quantities, and waste above preparation. It does not silently impute missing target values.
+`data/sample_canteen.csv` has 1,200 synthetic rows across 240 dates and five items. It is generated locally and is **not real canteen history**. Preparation and waste values are synthetic demonstrations too. Do not use its model scores as evidence of real operational accuracy.
 
-## Machine learning
+### User-supplied Genpact Food Demand Forecasting files
 
-Target: `units_sold`. Features available before service: food item, weekday, holiday flag, temperature, special event, month, day of year, and ISO week. Actual sales, preparation, and waste are not prediction inputs.
+Upload `train.csv`, `meal_info.csv`, and `fulfilment_center_info.csv` in Dataset Management. Orders join to meal metadata by `meal_id` and centre metadata by `center_id`, with many-to-one validation. Duplicate metadata keys, missing required columns, invalid targets, and unmatched foreign keys are rejected.
 
-Each candidate is a scikit-learn pipeline. Categorical features use one-hot encoding; numeric fields are imputed and scaled. A time-based split holds the latest 20% of distinct dates for evaluation, keeping each date together. The selected model is the candidate with lowest holdout MAE. MAE, RMSE, and R² are computed at runtime. Small datasets may not support reliable evaluation; the training page states minimum requirements and the workflow document describes the limitations.
+Expected demand columns: `id`, `week`, `center_id`, `meal_id`, `checkout_price`, `base_price`, `emailer_for_promotion`, `homepage_featured`, and `num_orders`. Meal metadata: `meal_id`, `category`, `cuisine`. Centre metadata: `center_id`, `city_code`, `region_code`, `center_type`, and `op_area`.
 
-The prediction form requires a trained model, accepts a future date and known conditions, and recommends predicted demand plus a transparent 5% preparation buffer. Historical waste analytics use actual recorded values. The separate 20% waste-reduction scenario is illustrative, not a future waste prediction.
+The Genpact files represent historical weekly orders with meal and centre attributes. They do **not** include calendar dates, preparation totals, or food waste. No daily/monthly dates or waste quantities are fabricated from those rows. The source challenge and schema are described by [Analytics Vidhya's Genpact Food Demand Forecasting challenge](https://datahack.analyticsvidhya.com/contest/genpact-machine-learning-hackathon-1/) and a [dataset data dictionary](https://github.com/h-gokul/DemandPrediction).
 
-## Features
+### Separate waste records
 
-- Home overview and KPI cards.
-- CSV upload, validation, preview, and sample download.
-- Demand, weekly trend, popularity, weekday, waste, and correlation analysis.
-- Train and compare three regressors with actual-vs-predicted holdout view.
-- Future demand estimation and preparation recommendation.
-- Historical food waste metrics, item comparison, trend, and opportunity scenario.
-- About page with dataset disclosure and limitations.
+Waste Analytics uses the synthetic canteen demonstration records by default. It can instead take a separately uploaded canteen CSV containing prepared and wasted quantities. Those records are not merged with Genpact orders. The app labels the selected waste source and historical metrics accordingly.
 
-## Installation and run
+## Preprocessing and features
+
+Canteen CSV diagnostics report shape, data types, missing values, and exact duplicates. Cleaning removes duplicates and invalid rows while reporting counts. Missing targets are never filled with invented values. `day_of_week` is derived from `date` to avoid contradictions.
+
+For Genpact, metadata IDs must be unique and every order row must match one meal and one centre. The model uses week, centre and meal identifiers, prices, promotion flags, and joined metadata. `num_orders` is the target and is excluded from prediction input.
+
+## Algorithms and evaluation
+
+1. Linear Regression.
+2. Decision Tree Regressor.
+3. Random Forest Regressor.
+
+Categorical values use one-hot encoding with unknown-category handling. Numeric data is imputed and scaled inside scikit-learn pipelines fitted only on training data. A chronological split reserves the latest 20% of unique dates or source weeks; all rows sharing one date/week stay together. The app reports holdout MAE, RMSE, and R² and selects the lowest-MAE model. Metrics are calculated at runtime; this README does not claim fixed accuracy. R² can be unstable or negative on a small holdout.
+
+Tree feature importance is shown only for Decision Tree or Random Forest models. It is global impurity-based importance, not a causal explanation. Linear Regression is explicitly reported as not exposing this feature importance view.
+
+## Application features
+
+- Professional sidebar navigation, KPI cards, charts, filters, and responsive wide layout.
+- Canteen CSV and three-file Genpact upload paths with previews, schema diagnostics, validation, cleaning, and CSV downloads.
+- Daily/weekly/monthly demand where supported; item rankings and demand distribution.
+- Genpact category, centre, price versus demand, and weekly analysis.
+- Chronological model comparison, actual-versus-predicted chart, residuals, and applicable tree feature importance.
+- Canteen future demand or Genpact future-week demand using known or user-entered inference features.
+- Session-only prediction history and prediction CSV download.
+- Separate historical waste KPIs, item comparison, trends, and a clearly labelled reduction scenario.
+- Sample, cleaned data, merged demand, holdout prediction, active waste, and session prediction downloads.
+- Local model save/load with schema metadata; retraining replaces active evaluation state.
+
+## Results
+
+There are no fixed scores in this document. Train through Model Training to obtain measured holdout metrics for the active dataset. Bundled synthetic scores demonstrate that the pipeline runs; use real history and multiple time periods before interpreting model quality.
+
+## Installation and execution
 
 Python 3.10–3.13 is recommended. From the repository root:
 
-```bash
+```powershell
 python -m venv .venv
-# Windows PowerShell
 .venv\Scripts\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Run tests with:
+On macOS/Linux, activate with `source .venv/bin/activate`. Run automated checks with `pytest -q`.
+
+Regenerate the synthetic sample with:
 
 ```bash
-pytest -q
+python -c "import sys; sys.path.insert(0, 'src'); from smart_canteen.sample_data import generate_sample; generate_sample('data/sample_canteen.csv')"
 ```
-
-Regenerate the bundled sample with:
-
-```bash
-python -m src.smart_canteen
-```
-
-The app is designed for a normal student laptop. Training uses one workstation process; Random Forest parallelizes across available cores.
-
-## Results and interpretation
-
-Model metrics are intentionally not printed in this README because the bundled sample is synthetic and results should be generated by running the app against the current dataset. The Model Training page shows measured holdout values and selected model after training. Do not represent demonstration results as real canteen performance.
 
 ## Screenshots
 
-Add screenshots after launching the app and training the sample model. Screenshots are not included yet.
+Capture screenshots after launching the dashboard and training against the dataset intended for demonstration. Screenshots are not included yet.
 
 ## Limitations and future enhancements
 
-- Synthetic relationships are illustrative; they do not validate real-world performance.
-- A single chronological holdout can be sensitive to seasonality; collect multiple semesters and add rolling-origin validation.
-- Current features do not model inventory stockouts, menu price, portion size, or delayed reporting.
-- Consider a seasonal-naive baseline and cost-sensitive planning before operational use.
-- Potential extensions: calibrated prediction intervals, real holiday calendars, item-level lag features, inventory integration, and monitoring for demand drift.
+- The bundled sample is synthetic and cannot demonstrate real-world generalization.
+- One chronological holdout depends on the selected period; rolling-origin validation and a seasonal-naive baseline would improve evaluation.
+- Genpact week numbers are not mapped to calendar months or dates. Future price and promotion inputs must be supplied.
+- Genpact has no preparation/waste labels, so waste analytics require separate canteen records.
+- Future work could include prediction intervals, drift monitoring, cost-sensitive preparation, real holiday calendars, and leakage-safe lag features.
 
 ## Contributors
 
-Add verified team member names and contributions before submission. No names are invented here.
+Add verified team member names and contributions before submission. No names are assumed.
 
 ## Git hygiene
 
-The sample CSV and source are suitable for version control. Local uploaded CSVs and serialized trained models are ignored. Never commit credentials or private canteen records without appropriate permission.
+The synthetic sample and source are version-controlled. Uploaded private data and local model artifacts/metadata are ignored. Do not commit credentials or private canteen records.
